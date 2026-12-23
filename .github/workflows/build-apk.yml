@@ -1,0 +1,44 @@
+name: APK Derle
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Projeyi indir
+        uses: actions/checkout@v4
+
+      - name: Proje klasörünü bul
+        id: find
+        run: |
+          ROOT=$(find . -maxdepth 4 -name "settings.gradle.kts" -printf '%h\n' | head -n 1)
+          if [ -z "$ROOT" ]; then
+            echo "HATA: settings.gradle.kts bulunamadi!"
+            exit 1
+          fi
+          echo "dir=$ROOT" >> "$GITHUB_OUTPUT"
+
+      - name: Java 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Gradle kur
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Debug APK derle
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: gradle assembleDebug --no-daemon
+
+      - name: APK dosyasını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotDefteri-APK
+          path: ${{ steps.find.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
