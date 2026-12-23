@@ -1,8 +1,13 @@
 package com.kisisel.notdefteri
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.AlarmAdd
 import androidx.compose.material.icons.outlined.StarOutline
@@ -52,18 +59,18 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val AppBarIndigo = Color(0xFF333560)
-private val FabPeriwinkle = Color(0xFF7B80C4)
+private val AppBarIndigo = Color(0xFF1B4332)
+private val FabPeriwinkle = Color(0xFF4D9E77)
 
 private data class NoteColorOption(val id: String, val label: String, val dark: Color, val light: Color)
 
 private val NoteColors = listOf(
-    NoteColorOption("default", "Varsayılan", Color(0xFF000000), Color(0xFFFFFFFF)),
-    NoteColorOption("amber", "Kehribar", Color(0xFF2E2100), Color(0xFFFFF6D6)),
-    NoteColorOption("navy", "Gece Mavi", Color(0xFF0F2238), Color(0xFFE3F0FF)),
-    NoteColorOption("forest", "Yeşil", Color(0xFF10291B), Color(0xFFE2F5E9)),
-    NoteColorOption("burgundy", "Bordo", Color(0xFF30131B), Color(0xFFFDE8EE)),
-    NoteColorOption("plum", "Mor", Color(0xFF221433), Color(0xFFEFE6FC))
+    NoteColorOption("default", "Varsayılan", Color(0xFF111412), Color(0xFFF7F8F7)),
+    NoteColorOption("amber", "Kehribar", Color(0xFF302612), Color(0xFFFFF6D6)),
+    NoteColorOption("navy", "Gece Mavi", Color(0xFF132433), Color(0xFFE3F0FF)),
+    NoteColorOption("forest", "Zümrüt", Color(0xFF162C22), Color(0xFFE2F5E9)),
+    NoteColorOption("burgundy", "Bordo", Color(0xFF2E171D), Color(0xFFFDE8EE)),
+    NoteColorOption("plum", "Mor", Color(0xFF21172E), Color(0xFFEFE6FC))
 )
 
 private fun noteBgColor(colorId: String, isDark: Boolean): Color {
@@ -77,6 +84,8 @@ private fun formatDateTr(ts: Long): String {
 }
 
 class MainActivity : ComponentActivity() {
+    private val openNoteIdState = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Ekran görüntüsü ve Son Uygulamalar önizlemesinde notların görünmesini engeller
@@ -84,15 +93,28 @@ class MainActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
+        openNoteIdState.value = intent?.getStringExtra(AlarmReceiver.EXTRA_OPEN_NOTE_ID)
         setContent {
-            NotDefteriApp()
+            NotDefteriApp(
+                requestedOpenNoteId = openNoteIdState.value,
+                onConsumedOpenNoteId = { openNoteIdState.value = null }
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openNoteIdState.value = intent.getStringExtra(AlarmReceiver.EXTRA_OPEN_NOTE_ID)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotDefteriApp() {
+fun NotDefteriApp(
+    requestedOpenNoteId: String? = null,
+    onConsumedOpenNoteId: () -> Unit = {}
+) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
@@ -101,6 +123,14 @@ fun NotDefteriApp() {
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var editingNoteId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(requestedOpenNoteId) {
+        if (!requestedOpenNoteId.isNullOrEmpty()) {
+            val exists = appState.notes.any { it.id == requestedOpenNoteId }
+            if (exists) editingNoteId = requestedOpenNoteId
+            onConsumedOpenNoteId()
+        }
+    }
 
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var showColorDialog by remember { mutableStateOf(false) }
@@ -152,6 +182,18 @@ fun NotDefteriApp() {
                 notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            if (!am.canScheduleExactAlarms()) {
+                Toast.makeText(context, "Tam zamanlı alarm için lütfen 'Alarmlar ve hatırlatıcılar' iznini açın", Toast.LENGTH_LONG).show()
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                    context.startActivity(intent)
+                } catch (_: Exception) {}
+            }
+        }
 
         val cal = Calendar.getInstance()
         if (note.reminderAt != null && note.reminderAt > System.currentTimeMillis()) {
@@ -200,10 +242,10 @@ fun NotDefteriApp() {
         ).show()
     }
 
-    val bg = if (appState.isDark) Color(0xFF000000) else Color(0xFFFFFFFF)
-    val fg = if (appState.isDark) Color(0xFFF2F2F2) else Color(0xFF18181B)
-    val muted = if (appState.isDark) Color(0xFF8C8C8C) else Color(0xFF686870)
-    val divider = if (appState.isDark) Color(0xFF262626) else Color(0xFFE4E4E7)
+    val bg = if (appState.isDark) Color(0xFF111412) else Color(0xFFF7F8F7)
+    val fg = if (appState.isDark) Color(0xFFE8ECE9) else Color(0xFF1B241E)
+    val muted = if (appState.isDark) Color(0xFF93A198) else Color(0xFF5D6B62)
+    val divider = if (appState.isDark) Color(0xFF232A25) else Color(0xFFDCE3DE)
 
     val editingNote = appState.notes.find { it.id == editingNoteId }
 
@@ -220,8 +262,10 @@ fun NotDefteriApp() {
                     )
                 )
             }
+            val undoStack = remember(editingNote.id) { mutableStateListOf<TextFieldValue>() }
+            val redoStack = remember(editingNote.id) { mutableStateListOf<TextFieldValue>() }
 
-            fun saveBodyValue(tfv: TextFieldValue) {
+            fun applyBodyDirect(tfv: TextFieldValue) {
                 bodyFieldValue = tfv
                 if (!editingNote.trashed && tfv.text != editingNote.body) {
                     val updated = appState.notes.map {
@@ -229,6 +273,15 @@ fun NotDefteriApp() {
                     }
                     updateState(appState.copy(notes = updated))
                 }
+            }
+
+            fun saveBodyValue(tfv: TextFieldValue) {
+                if (tfv.text != bodyFieldValue.text) {
+                    undoStack.add(bodyFieldValue)
+                    if (undoStack.size > 50) undoStack.removeAt(0)
+                    redoStack.clear()
+                }
+                applyBodyDirect(tfv)
             }
 
             BackHandler {
@@ -397,12 +450,28 @@ fun NotDefteriApp() {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (appState.isDark) Color(0xFF1A1B26) else Color(0xFFECEEF5))
+                                .background(if (appState.isDark) Color(0xFF18201B) else Color(0xFFE7EDE9))
                                 .horizontalScroll(rememberScrollState())
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            EditorChipBtn("Geri Al", Icons.AutoMirrored.Filled.Undo, appState.isDark) {
+                                if (undoStack.isNotEmpty()) {
+                                    redoStack.add(bodyFieldValue)
+                                    val prev = undoStack.removeAt(undoStack.lastIndex)
+                                    applyBodyDirect(prev)
+                                } else {
+                                    Toast.makeText(context, "Geri alınacak değişiklik yok", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            EditorChipBtn("Yinele", Icons.AutoMirrored.Filled.Redo, appState.isDark) {
+                                if (redoStack.isNotEmpty()) {
+                                    undoStack.add(bodyFieldValue)
+                                    val next = redoStack.removeAt(redoStack.lastIndex)
+                                    applyBodyDirect(next)
+                                }
+                            }
                             EditorChipBtn("Tümü", Icons.Filled.SelectAll, appState.isDark) {
                                 bodyFieldValue = bodyFieldValue.copy(
                                     selection = TextRange(0, bodyFieldValue.text.length)
@@ -930,6 +999,28 @@ fun NotDefteriApp() {
                                     )
                                 }
                             }
+                            OutlinedButton(
+                                onClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        val hasPerm = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (!hasPerm) {
+                                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            return@OutlinedButton
+                                        }
+                                    }
+                                    AlarmReceiver.showNotification(
+                                        context,
+                                        99999,
+                                        "Not Defteri — Test Alarmı",
+                                        "Bildirim ve ses ayarlarınız sorunsuz çalışıyor."
+                                    )
+                                }
+                            ) {
+                                Text("Test Bildirimi Gönder")
+                            }
                             Text(
                                 "Güvenlik: Notlar Android Keystore AES-256-GCM ile şifreli saklanır. İnternet erişimi ve ekran görüntüsü kapalıdır.",
                                 fontSize = 12.sp,
@@ -956,7 +1047,7 @@ private fun EditorChipBtn(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        color = if (isDark) Color(0xFF282A3A) else Color(0xFFFFFFFF),
+        color = if (isDark) Color(0xFF223028) else Color(0xFFFFFFFF),
         tonalElevation = 1.dp
     ) {
         Row(
@@ -968,13 +1059,13 @@ private fun EditorChipBtn(
                 icon,
                 contentDescription = label,
                 modifier = Modifier.size(15.dp),
-                tint = if (isDark) Color(0xFFD8DAEC) else Color(0xFF333560)
+                tint = if (isDark) Color(0xFFB7DEC9) else Color(0xFF1B4332)
             )
             Text(
                 label,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (isDark) Color(0xFFEAEBF5) else Color(0xFF22243B)
+                color = if (isDark) Color(0xFFE8ECE9) else Color(0xFF1B241E)
             )
         }
     }

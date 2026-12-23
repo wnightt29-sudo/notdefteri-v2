@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.NotDefteri" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#333560</item>
-        <item name="android:navigationBarColor">#000000</item>
-        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#1B4332</item>
+        <item name="android:navigationBarColor">#111412</item>
+        <item name="android:windowBackground">#111412</item>
     </style>
 </resources>
